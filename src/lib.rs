@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! SigmaOS-systemd-timers: systemd timers component model.
 //!
 //! Real implementation: timers, events, validation, deterministic storage.
