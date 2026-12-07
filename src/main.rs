@@ -1,68 +1,30 @@
-//! SigmaOS-systemd-timers — CLI over the persistent timer store.
+//! SigmaOS-systemd-timers — timer CLI.
 //!
 //! Commands:
-//!   timer add <id> <name> [kind] [detail]
-//!   timer list
-//!   event add <id> <subject> [detail] [timestamp]
-//!   event list
-//!   stats
+//!   list                  all timer units + next trigger
+//!   show <timer>          parsed .timer unit details
+//!   next <timer>          next calendar trigger (unix ts)
+//!   parse <file>          parse a .timer file
+//!   live                  systemctl list-timers
 //!
-//! Store location: `--store PATH`, `$SIGMAOS_SYSTEMD_TIMERS_STORE`, else
-//! `$XDG_STATE_HOME/sigmaos/systemd-timers.db`.
+//! Env: SIGMAOS_SYSTEMCTL, SIGMAOS_TIMER_DIRS.
 
-use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use systemd_timers::{Event, SystemdTimers, Timer};
+use systemd_timers::{
+    all_timers, list_timers_live, load_timer, next_calendar_trigger, parse_calendar,
+    parse_timer_unit,
+};
 
 fn fail(msg: impl std::fmt::Display) -> ExitCode {
     eprintln!("sigmaos-systemd-timers: {msg}");
-    ExitCode::FAILURE
+    ExitCode::from(1)
 }
 
-fn usage() -> ! {
-    eprintln!(
-        "usage: sigmaos-systemd-timers [--store PATH] <command>\n\
-         \n\
-         commands:\n\
-         \x20 timer add <id> <name> [kind] [detail]\n\
-         \x20 timer list\n\
-         \x20 event add <id> <subject> [detail] [timestamp]\n\
-         \x20 event list\n\
-         \x20 stats"
-    );
-    std::process::exit(2);
-}
-
-fn store_path(args: &[String]) -> Result<(PathBuf, Vec<String>), ExitCode> {
-    let mut path = std::env::var("SIGMAOS_SYSTEMD_TIMERS_STORE")
-        .map(PathBuf::from)
-        .ok()
-        .or_else(|| {
-            std::env::var("XDG_STATE_HOME")
-                .ok()
-                .map(|d| PathBuf::from(d).join("sigmaos/systemd-timers.db"))
-        })
-        .or_else(|| {
-            std::env::var("HOME")
-                .ok()
-                .map(|h| PathBuf::from(h).join(".local/state/sigmaos/systemd-timers.db"))
-        })
-        .unwrap_or_else(|| PathBuf::from("systemd-timers.db"));
-    let mut rest = Vec::new();
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        if a == "--store" {
-            match it.next() {
-                Some(p) => path = PathBuf::from(p),
-                None => return Err(fail("--store requires a path")),
-            }
-        } else {
-            rest.push(a.clone());
-        }
-    }
-    Ok((path, rest))
+fn usage() -> ExitCode {
+    eprintln!("usage: sigmaos-systemd-timers <list|show|next|parse|live> ...");
+    ExitCode::from(2)
 }
 
 fn now() -> u64 {
@@ -74,91 +36,131 @@ fn now() -> u64 {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|a| a == "--help" || a == "-h") {
-        usage();
-    }
-    let (path, rest) = match store_path(&args) {
-        Ok(v) => v,
-        Err(code) => return code,
+    let Some(cmd) = args.first() else {
+        return usage();
     };
-    let mut store = match SystemdTimers::load_from(&path) {
-        Ok(s) => s,
-        Err(e) => return fail(format!("cannot load {}: {e}", path.display())),
-    };
-    let (cmd, rest) = match rest.split_first() {
-        Some((c, sub)) => (c.as_str(), sub),
-        None => usage(),
-    };
-
-    let mut dirty = false;
-    match cmd {
-        "timer" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, name) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(n)) => (i.clone(), n.clone()),
-                    _ => usage(),
-                };
-                let kind = rest.get(3).cloned().unwrap_or_else(|| "default".into());
-                let detail = rest.get(4).cloned().unwrap_or_default();
-                match store.add_timer(Timer {
-                    id,
+    match cmd.as_str() {
+        "list" => {
+            let timers = all_timers();
+            if timers.is_empty() {
+                println!("no timer units found");
+            }
+            for (name, t) in timers {
+                let next = next_calendar_trigger(&t, now())
+                    .map(|ts| {
+                        let dt = ts as i64 - now() as i64;
+                        format!("in {}s", dt.max(0))
+                    })
+                    .unwrap_or_else(|| "monotonic-only".into());
+                println!(
+                    "{:<40} → {:<20} persistent={} {}",
                     name,
-                    kind,
-                    detail,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
-                }
+                    next,
+                    t.persistent,
+                    t.on_calendar.join(",")
+                );
             }
-            Some("list") => {
-                for it in store.timers() {
-                    println!("{}\t{}\t{}\t{}", it.id, it.name, it.kind, it.detail);
-                }
-            }
-            _ => usage(),
-        },
-        "event" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, subject) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(s)) => (i.clone(), s.clone()),
-                    _ => usage(),
-                };
-                let detail = rest.get(3).cloned().unwrap_or_default();
-                let timestamp = match rest.get(4) {
-                    Some(t) => match t.parse::<u64>() {
-                        Ok(v) => v,
-                        Err(_) => return fail(format!("invalid timestamp: {t}")),
-                    },
-                    None => now(),
-                };
-                match store.add_event(Event {
-                    id,
-                    subject,
-                    detail,
-                    timestamp,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
-                }
-            }
-            Some("list") => {
-                for e in store.events() {
-                    println!("{}\t{}\t{}\t{}", e.id, e.subject, e.timestamp, e.detail);
-                }
-            }
-            _ => usage(),
-        },
-        "stats" => {
-            println!("timers: {}", store.timer_count());
-            println!("events: {}", store.event_count());
+            ExitCode::SUCCESS
         }
+        "show" => {
+            let Some(n) = args.get(1) else { return usage() };
+            match load_timer(n) {
+                Ok(t) => {
+                    println!("name: {}", t.name);
+                    println!("activates: {}", t.activated_unit());
+                    println!("on_calendar: {:?}", t.on_calendar);
+                    println!(
+                        "on_boot_sec: {:?}",
+                        t.on_boot_sec
+                            .iter()
+                            .map(|d| d.as_secs())
+                            .collect::<Vec<_>>()
+                    );
+                    println!(
+                        "on_active_sec: {:?}",
+                        t.on_active_sec
+                            .iter()
+                            .map(|d| d.as_secs())
+                            .collect::<Vec<_>>()
+                    );
+                    println!("accuracy: {:?}", t.accuracy.map(|d| d.as_secs()));
+                    println!("persistent: {}", t.persistent);
+                    println!("wake_system: {}", t.wake_system);
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail(e),
+            }
+        }
+        "next" => {
+            let Some(n) = args.get(1) else { return usage() };
+            match load_timer(n) {
+                Ok(t) => match next_calendar_trigger(&t, now()) {
+                    Some(ts) => {
+                        println!("{ts}");
+                        ExitCode::SUCCESS
+                    }
+                    None => {
+                        println!("no calendar trigger (monotonic timers can't be predicted)");
+                        ExitCode::from(1)
+                    }
+                },
+                Err(e) => fail(e),
+            }
+        }
+        "parse" => {
+            let Some(f) = args.get(1) else { return usage() };
+            match std::fs::read_to_string(f) {
+                Ok(text) => {
+                    let name = std::path::Path::new(f)
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("timer");
+                    let t = parse_timer_unit(name, &text);
+                    println!("on_calendar: {:?}", t.on_calendar);
+                    println!(
+                        "on_boot_sec: {:?}",
+                        t.on_boot_sec
+                            .iter()
+                            .map(|d| d.as_secs())
+                            .collect::<Vec<_>>()
+                    );
+                    println!("activates: {}", t.activated_unit());
+                    println!("persistent: {}", t.persistent);
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail(e),
+            }
+        }
+        "cal" => {
+            let Some(expr) = args.get(1) else {
+                return usage();
+            };
+            let specs = parse_calendar(expr);
+            println!("{} spec(s)", specs.len());
+            for s in specs {
+                println!(
+                    "  years={} months={:?} dom={:?} dow={:?} {}:{}:{}",
+                    s.years.len(),
+                    s.months.iter().take(5).collect::<Vec<_>>(),
+                    s.dom.iter().take(5).collect::<Vec<_>>(),
+                    s.dow.iter().collect::<Vec<_>>(),
+                    s.hours.iter().take(3).collect::<Vec<_>>().len(),
+                    s.minutes.len(),
+                    s.seconds.len()
+                );
+            }
+            ExitCode::SUCCESS
+        }
+        "live" => match list_timers_live() {
+            Ok(rows) => {
+                println!("{} timer rows", rows.len());
+                for r in rows.iter().take(20) {
+                    println!("{} → {}", r.unit, r.activates);
+                }
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        },
         _ => usage(),
     }
-
-    if dirty {
-        if let Err(e) = store.save_to(&path) {
-            return fail(format!("cannot save {}: {e}", path.display()));
-        }
-    }
-    ExitCode::SUCCESS
 }
