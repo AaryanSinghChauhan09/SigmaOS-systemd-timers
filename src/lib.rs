@@ -244,11 +244,25 @@ fn parse_calendar_fields_pub(s: &str) -> CalendarSpec {
     // extract DOW names first
     let mut rest = Vec::new();
     for t in tokens.drain(..) {
-        if parse_dow(t).is_some() && t.chars().any(|c| c.is_alphabetic()) {
-            dow = parse_field(t, 0, 7)
-                .iter()
-                .map(|&v| if v == 7 { 0 } else { v })
-                .collect();
+        if t.chars().any(|c| c.is_alphabetic()) {
+            let mut vals = BTreeSet::new();
+            let mut is_dow = true;
+            for part in t.split(',') {
+                match parse_dow(part) {
+                    Some(v) => {
+                        vals.insert(if v == 7 { 0 } else { v });
+                    }
+                    None => {
+                        is_dow = false;
+                        break;
+                    }
+                }
+            }
+            if is_dow && !vals.is_empty() {
+                dow = vals;
+            } else {
+                rest.push(t);
+            }
         } else {
             rest.push(t);
         }
@@ -721,11 +735,10 @@ mod tests {
         let (d, h, mi, s) = (dt.day, dt.hour, dt.minute, dt.second);
         assert_eq!((h, mi, s), (0, 0, 0));
         assert!(d == 15 || d == 16);
-        let _ = (y, mo);
     }
 
     #[test]
-    fn parse_timer_unit() {
+    fn parses_timer_unit_fields() {
         let text = "[Unit]\nDescription=x\n[Timer]\nOnCalendar=*-*-* 03:00:00\nOnBootSec=5min\nPersistent=yes\nUnit=foo.service\nAccuracySec=1min\n";
         let t = parse_timer_unit("my.timer", text);
         assert_eq!(t.on_calendar, vec!["*-*-* 03:00:00"]);
@@ -737,7 +750,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_timer_default_unit() {
+    fn parses_timer_default_unit_name() {
         let text = "[Timer]\nOnCalendar=daily\n";
         let t = parse_timer_unit("backup.timer", text);
         assert_eq!(t.activated_unit(), "backup.service");
