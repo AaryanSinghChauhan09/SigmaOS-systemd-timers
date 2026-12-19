@@ -1,6 +1,6 @@
 ---
 name: sigmaos-systemd-timers-maintenance
-description: Maintain SigmaOS-systemd-timers (system): systemd timers
+description: "Maintain SigmaOS-systemd-timers (system): systemd timers"
 ---
 
 # SigmaOS-systemd-timers Maintenance & Parity Skill
