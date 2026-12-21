@@ -3,7 +3,7 @@ name = "SigmaOS-systemd-timers"
 tier = 2
 stability = "beta"
 language = "rust"
-description = "systemd timers"
+description = "SigmaOS-systemd-timers — Init System component for SigmaOS."
 upstream = []
 
 [contract]
