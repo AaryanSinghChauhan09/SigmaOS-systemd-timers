@@ -7,7 +7,7 @@ description = "systemd .timer unit parsing + scheduling"
 upstream = []
 
 [contract]
-provides = ["component"]
+provides = ["sigmaos-systemd-timers"]
 depends_on = []
 
 [maturity]
