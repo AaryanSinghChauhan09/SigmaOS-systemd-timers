@@ -1,6 +1,6 @@
 # SigmaOS-systemd-timers
 
-- **Description:** SigmaOS-systemd-timers — Init System component for SigmaOS.
+- **Description:** systemd .timer unit parsing + scheduling
 - **Language:** rust · **Maturity:** Implemented
 - **Implementation:** Rust crate — 2 source file(s), ~939 non-empty LOC
 - **Tests:** `tests/` present

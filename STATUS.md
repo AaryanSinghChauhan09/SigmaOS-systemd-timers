@@ -4,7 +4,7 @@
 
 ## 1. Current Working Status
 
-- **Description:** systemd timers
+- **Description:** systemd .timer unit parsing + scheduling
 - **Working State:** **Implemented & Tested**
 - **Component Metadata:** Name `SigmaOS-systemd-timers` · Version `0.1.0` · Kind `init_system` · Category `Init System`
 - **Declared Maturity:** `Implemented` | **Active Registry (`COMPONENTS-ACTIVE.toml`):** No
