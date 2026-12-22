@@ -4,7 +4,7 @@ systemd timers
 
 ## Component contract
 
-- **Provides:** component
+- **Provides:** `sigmaos-systemd-timers`
 - **Maturity:** Implemented
 - **Language:** rust
 
