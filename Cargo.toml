@@ -3,7 +3,7 @@ name = "SigmaOS-systemd-timers"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "SigmaOS systemd-timers component - init_system"
+description = "systemd .timer unit parsing + scheduling"
 
 [lib]
 name = "systemd_timers"
