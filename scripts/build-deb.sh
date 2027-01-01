@@ -89,7 +89,7 @@ Section: utils
 Priority: optional
 Depends: libc6
 Description: systemd .timer unit parsing + scheduling
- systemd .timer unit parsing + scheduling
+ SigmaOS component: systemd .timer unit parsing + scheduling
 CTL
 
 PKG_DESC="$(sed -n 's/^Description: //p' "${STAGE}/DEBIAN/control" | head -1)"
