@@ -61,7 +61,7 @@ trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "${STAGE}/DEBIAN" \
          "${STAGE}/usr/bin" \
          "${STAGE}/usr/share/doc/sigmaos-systemd-timers"
-install -m 755 "target/${TARGET_SUBDIR}${PROFILE}/SigmaOS_systemd_timers" \
+install -m 755 "target/${TARGET_SUBDIR}${PROFILE}/SigmaOS-systemd-timers" \
         "${STAGE}/usr/bin/sigmaos-systemd-timers"
 install -m 644 debian/copyright \
         "${STAGE}/usr/share/doc/sigmaos-systemd-timers/copyright"
